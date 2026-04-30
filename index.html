@@ -80,7 +80,6 @@
         
         #mainCanvas {
             max-width: 100%;
-            max-height: 400px;
             border: 1px solid #ddd;
             border-radius: 4px;
             cursor: crosshair;
@@ -609,25 +608,14 @@
             function adjustCanvasSize() {
                 if (!originalImage) return;
                 
-                // 计算合适的画布尺寸
-                const maxWidth = 800;
-                const maxHeight = 600;
+                // 固定画布尺寸
+                mainCanvas.width = 800;
+                mainCanvas.height = 600;
                 
-                let displayWidth = imageWidth;
-                let displayHeight = imageHeight;
-                
-                // 计算基础缩放比例，使图片完整显示在画布内
-                baseScale = 1.0;
-                if (displayWidth > maxWidth || displayHeight > maxHeight) {
-                    const scaleX = maxWidth / displayWidth;
-                    const scaleY = maxHeight / displayHeight;
-                    baseScale = Math.min(scaleX, scaleY);
-                    displayWidth = displayWidth * baseScale;
-                    displayHeight = displayHeight * baseScale;
-                }
-                
-                mainCanvas.width = displayWidth;
-                mainCanvas.height = displayHeight;
+                // 计算图片适配画布的缩放比例
+                const scaleX = mainCanvas.width / imageWidth;
+                const scaleY = mainCanvas.height / imageHeight;
+                baseScale = Math.min(scaleX, scaleY);
             }
             
             // 初始化裁剪框
@@ -739,21 +727,22 @@
                 // 保存上下文状态
                 mainCtx.save();
                 
+                // 实际缩放 = 基础适配缩放 * 用户缩放
+                const actualScale = baseScale * scale;
+                
                 // 应用变换
                 mainCtx.translate(mainCanvas.width / 2, mainCanvas.height / 2);
                 mainCtx.rotate(rotation * Math.PI / 180);
-                mainCtx.scale(scale, scale);
                 mainCtx.translate(translateX, translateY);
+                mainCtx.scale(actualScale, actualScale);
                 
                 // 计算图片绘制位置（居中）
-                // 图片按 baseScale 缩放到画布大小
-                const scaledWidth = imageWidth * baseScale;
-                const scaledHeight = imageHeight * baseScale;
-                const drawX = -scaledWidth / 2;
-                const drawY = -scaledHeight / 2;
+                // 使用原始图片尺寸，让 ctx.scale() 处理缩放
+                const drawX = -imageWidth / 2;
+                const drawY = -imageHeight / 2;
                 
-                // 绘制图片（按 baseScale 缩放）
-                mainCtx.drawImage(originalImage, drawX, drawY, scaledWidth, scaledHeight);
+                // 绘制图片（使用原始尺寸，缩放由 ctx.scale() 处理）
+                mainCtx.drawImage(originalImage, drawX, drawY);
                 
                 // 恢复上下文
                 mainCtx.restore();
@@ -922,6 +911,9 @@
             function isPointInImage(x, y) {
                 if (!originalImage) return false;
                 
+                // 实际缩放 = 基础适配缩放 * 用户缩放
+                const actualScale = baseScale * scale;
+                
                 // 将鼠标坐标转换到变换后的坐标空间
                 const centerX = mainCanvas.width / 2;
                 const centerY = mainCanvas.height / 2;
@@ -937,17 +929,13 @@
                 const rx = dx * cos - dy * sin;
                 const ry = dx * sin + dy * cos;
                 
-                // 反向缩放和平移
-                const tx = rx / scale - translateX;
-                const ty = ry / scale - translateY;
+                // 反向缩放和平移（使用 actualScale）
+                const tx = rx / actualScale - translateX;
+                const ty = ry / actualScale - translateY;
                 
-                // 计算图片按 baseScale 缩放后的尺寸
-                const scaledHalfWidth = (imageWidth * baseScale) / 2;
-                const scaledHalfHeight = (imageHeight * baseScale) / 2;
-                
-                // 检查是否在图片范围内
-                return tx >= -scaledHalfWidth && tx <= scaledHalfWidth &&
-                       ty >= -scaledHalfHeight && ty <= scaledHalfHeight;
+                // 检查是否在图片范围内（使用原始图片尺寸）
+                return tx >= -imageWidth / 2 && tx <= imageWidth / 2 &&
+                       ty >= -imageHeight / 2 && ty <= imageHeight / 2;
             }
             
             // 处理鼠标移动
@@ -1005,9 +993,10 @@
                     // 调整裁剪框大小
                     resizeCropBox(dx, dy);
                 } else if (dragType === 'image') {
-                    // 移动图片
-                    translateX += dx / scale;
-                    translateY += dy / scale;
+                    // 移动图片（使用 actualScale）
+                    const actualScale = baseScale * scale;
+                    translateX += dx / actualScale;
+                    translateY += dy / actualScale;
                 }
                 
                 dragStartX = x;
@@ -1176,6 +1165,9 @@
             function updatePreview() {
                 if (!originalImage) return;
                 
+                // 实际缩放 = 基础适配缩放 * 用户缩放
+                const actualScale = baseScale * scale;
+                
                 // 创建临时画布用于裁剪
                 const tempCanvas = document.createElement('canvas');
                 tempCanvas.width = cropWidth;
@@ -1189,8 +1181,8 @@
                 tempCtx.save();
                 tempCtx.translate(cropWidth / 2, cropHeight / 2);
                 tempCtx.rotate(rotation * Math.PI / 180);
-                tempCtx.scale(scale, scale);
                 tempCtx.translate(translateX, translateY);
+                tempCtx.scale(actualScale, actualScale);
                 
                 // 计算图片绘制位置
                 // 首先计算图片在主画布上的位置
@@ -1202,16 +1194,14 @@
                 const cropCenterY = cropY + cropHeight / 2;
                 
                 // 计算偏移量（从主画布中心到裁剪框中心）
-                const offsetX = (cropCenterX - mainCenterX) / scale;
-                const offsetY = (cropCenterY - mainCenterY) / scale;
+                const offsetX = (cropCenterX - mainCenterX) / actualScale;
+                const offsetY = (cropCenterY - mainCenterY) / actualScale;
                 
-                // 图片按 baseScale 缩放
-                const scaledWidth = imageWidth * baseScale;
-                const scaledHeight = imageHeight * baseScale;
-                const drawX = -scaledWidth / 2 - offsetX;
-                const drawY = -scaledHeight / 2 - offsetY;
+                // 使用原始图片尺寸绘制
+                const drawX = -imageWidth / 2 - offsetX;
+                const drawY = -imageHeight / 2 - offsetY;
                 
-                tempCtx.drawImage(originalImage, drawX, drawY, scaledWidth, scaledHeight);
+                tempCtx.drawImage(originalImage, drawX, drawY);
                 tempCtx.restore();
                 
                 // 绘制到预览画布
@@ -1239,6 +1229,9 @@
                     return;
                 }
                 
+                // 实际缩放 = 基础适配缩放 * 用户缩放
+                const actualScale = baseScale * scale;
+                
                 // 创建导出画布
                 const exportCanvas = document.createElement('canvas');
                 exportCanvas.width = cropWidth;
@@ -1253,8 +1246,8 @@
                 exportCtx.save();
                 exportCtx.translate(cropWidth / 2, cropHeight / 2);
                 exportCtx.rotate(rotation * Math.PI / 180);
-                exportCtx.scale(scale, scale);
                 exportCtx.translate(translateX, translateY);
+                exportCtx.scale(actualScale, actualScale);
                 
                 // 计算图片绘制位置
                 const mainCenterX = mainCanvas.width / 2;
@@ -1263,16 +1256,14 @@
                 const cropCenterX = cropX + cropWidth / 2;
                 const cropCenterY = cropY + cropHeight / 2;
                 
-                const offsetX = (cropCenterX - mainCenterX) / scale;
-                const offsetY = (cropCenterY - mainCenterY) / scale;
+                const offsetX = (cropCenterX - mainCenterX) / actualScale;
+                const offsetY = (cropCenterY - mainCenterY) / actualScale;
                 
-                // 图片按 baseScale 缩放
-                const scaledWidth = imageWidth * baseScale;
-                const scaledHeight = imageHeight * baseScale;
-                const drawX = -scaledWidth / 2 - offsetX;
-                const drawY = -scaledHeight / 2 - offsetY;
+                // 使用原始图片尺寸绘制
+                const drawX = -imageWidth / 2 - offsetX;
+                const drawY = -imageHeight / 2 - offsetY;
                 
-                exportCtx.drawImage(originalImage, drawX, drawY, scaledWidth, scaledHeight);
+                exportCtx.drawImage(originalImage, drawX, drawY);
                 exportCtx.restore();
                 
                 // 导出为PNG
