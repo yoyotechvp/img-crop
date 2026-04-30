@@ -379,6 +379,7 @@
             let originalImage = null;
             let imageWidth = 0;
             let imageHeight = 0;
+            let baseScale = 1.0; // 图片适配画布的基础缩放比例
             
             // 变换状态
             let scale = 1.0;
@@ -400,8 +401,9 @@
             let dragType = null; // 'move', 'resize', 'image'
             let resizeHandle = null; // 'tl', 'tr', 'bl', 'br', 't', 'r', 'b', 'l'
             
-            // 句柄大小
-            const handleSize = 8;
+            // 句柄大小和检测容差
+            const handleSize = 10;
+            const handleTolerance = 15;
             
             // 初始化
             function init() {
@@ -614,14 +616,14 @@
                 let displayWidth = imageWidth;
                 let displayHeight = imageHeight;
                 
-                if (displayWidth > maxWidth) {
-                    displayHeight = displayHeight * (maxWidth / displayWidth);
-                    displayWidth = maxWidth;
-                }
-                
-                if (displayHeight > maxHeight) {
-                    displayWidth = displayWidth * (maxHeight / displayHeight);
-                    displayHeight = maxHeight;
+                // 计算基础缩放比例，使图片完整显示在画布内
+                baseScale = 1.0;
+                if (displayWidth > maxWidth || displayHeight > maxHeight) {
+                    const scaleX = maxWidth / displayWidth;
+                    const scaleY = maxHeight / displayHeight;
+                    baseScale = Math.min(scaleX, scaleY);
+                    displayWidth = displayWidth * baseScale;
+                    displayHeight = displayHeight * baseScale;
                 }
                 
                 mainCanvas.width = displayWidth;
@@ -744,11 +746,14 @@
                 mainCtx.translate(translateX, translateY);
                 
                 // 计算图片绘制位置（居中）
-                const drawX = -imageWidth / 2;
-                const drawY = -imageHeight / 2;
+                // 图片按 baseScale 缩放到画布大小
+                const scaledWidth = imageWidth * baseScale;
+                const scaledHeight = imageHeight * baseScale;
+                const drawX = -scaledWidth / 2;
+                const drawY = -scaledHeight / 2;
                 
-                // 绘制图片
-                mainCtx.drawImage(originalImage, drawX, drawY);
+                // 绘制图片（按 baseScale 缩放）
+                mainCtx.drawImage(originalImage, drawX, drawY, scaledWidth, scaledHeight);
                 
                 // 恢复上下文
                 mainCtx.restore();
@@ -886,19 +891,29 @@
             
             // 获取指定位置的句柄
             function getHandleAt(x, y) {
-                const tolerance = 10;
-                
-                // 四个角
-                if (Math.abs(x - cropX) <= tolerance && Math.abs(y - cropY) <= tolerance) return 'tl';
-                if (Math.abs(x - (cropX + cropWidth)) <= tolerance && Math.abs(y - cropY) <= tolerance) return 'tr';
-                if (Math.abs(x - cropX) <= tolerance && Math.abs(y - (cropY + cropHeight)) <= tolerance) return 'bl';
-                if (Math.abs(x - (cropX + cropWidth)) <= tolerance && Math.abs(y - (cropY + cropHeight)) <= tolerance) return 'br';
+                // 四个角 - 优先检测，使用更大的容差区域
+                // 左上角
+                if (Math.abs(x - cropX) <= handleTolerance && Math.abs(y - cropY) <= handleTolerance) {
+                    return 'tl';
+                }
+                // 右上角
+                if (Math.abs(x - (cropX + cropWidth)) <= handleTolerance && Math.abs(y - cropY) <= handleTolerance) {
+                    return 'tr';
+                }
+                // 左下角
+                if (Math.abs(x - cropX) <= handleTolerance && Math.abs(y - (cropY + cropHeight)) <= handleTolerance) {
+                    return 'bl';
+                }
+                // 右下角
+                if (Math.abs(x - (cropX + cropWidth)) <= handleTolerance && Math.abs(y - (cropY + cropHeight)) <= handleTolerance) {
+                    return 'br';
+                }
                 
                 // 四条边中点
-                if (Math.abs(y - cropY) <= tolerance && x >= cropX && x <= cropX + cropWidth) return 't';
-                if (Math.abs(y - (cropY + cropHeight)) <= tolerance && x >= cropX && x <= cropX + cropWidth) return 'b';
-                if (Math.abs(x - cropX) <= tolerance && y >= cropY && y <= cropY + cropHeight) return 'l';
-                if (Math.abs(x - (cropX + cropWidth)) <= tolerance && y >= cropY && y <= cropY + cropHeight) return 'r';
+                if (Math.abs(y - cropY) <= handleTolerance && x >= cropX && x <= cropX + cropWidth) return 't';
+                if (Math.abs(y - (cropY + cropHeight)) <= handleTolerance && x >= cropX && x <= cropX + cropWidth) return 'b';
+                if (Math.abs(x - cropX) <= handleTolerance && y >= cropY && y <= cropY + cropHeight) return 'l';
+                if (Math.abs(x - (cropX + cropWidth)) <= handleTolerance && y >= cropY && y <= cropY + cropHeight) return 'r';
                 
                 return null;
             }
@@ -926,9 +941,13 @@
                 const tx = rx / scale - translateX;
                 const ty = ry / scale - translateY;
                 
+                // 计算图片按 baseScale 缩放后的尺寸
+                const scaledHalfWidth = (imageWidth * baseScale) / 2;
+                const scaledHalfHeight = (imageHeight * baseScale) / 2;
+                
                 // 检查是否在图片范围内
-                return tx >= -imageWidth / 2 && tx <= imageWidth / 2 &&
-                       ty >= -imageHeight / 2 && ty <= imageHeight / 2;
+                return tx >= -scaledHalfWidth && tx <= scaledHalfWidth &&
+                       ty >= -scaledHalfHeight && ty <= scaledHalfHeight;
             }
             
             // 处理鼠标移动
@@ -1186,11 +1205,13 @@
                 const offsetX = (cropCenterX - mainCenterX) / scale;
                 const offsetY = (cropCenterY - mainCenterY) / scale;
                 
-                // 绘制图片
-                const drawX = -imageWidth / 2 - offsetX;
-                const drawY = -imageHeight / 2 - offsetY;
+                // 图片按 baseScale 缩放
+                const scaledWidth = imageWidth * baseScale;
+                const scaledHeight = imageHeight * baseScale;
+                const drawX = -scaledWidth / 2 - offsetX;
+                const drawY = -scaledHeight / 2 - offsetY;
                 
-                tempCtx.drawImage(originalImage, drawX, drawY);
+                tempCtx.drawImage(originalImage, drawX, drawY, scaledWidth, scaledHeight);
                 tempCtx.restore();
                 
                 // 绘制到预览画布
@@ -1245,10 +1266,13 @@
                 const offsetX = (cropCenterX - mainCenterX) / scale;
                 const offsetY = (cropCenterY - mainCenterY) / scale;
                 
-                const drawX = -imageWidth / 2 - offsetX;
-                const drawY = -imageHeight / 2 - offsetY;
+                // 图片按 baseScale 缩放
+                const scaledWidth = imageWidth * baseScale;
+                const scaledHeight = imageHeight * baseScale;
+                const drawX = -scaledWidth / 2 - offsetX;
+                const drawY = -scaledHeight / 2 - offsetY;
                 
-                exportCtx.drawImage(originalImage, drawX, drawY);
+                exportCtx.drawImage(originalImage, drawX, drawY, scaledWidth, scaledHeight);
                 exportCtx.restore();
                 
                 // 导出为PNG
